@@ -1,8 +1,9 @@
 import { AuthorizedDataAccess } from "@/server/request/boundary";
 import type { ReportHubFilters, ReportHubPageState } from "./contracts";
-import type { ReportingHubRepository } from "./repository";
-
-const PAGE_SIZE = 50;
+import {
+  REPORT_HUB_PAGE_SIZE,
+  type ReportingHubRepository,
+} from "./repository";
 
 export class ReportingHubService {
   constructor(
@@ -30,7 +31,7 @@ export class ReportingHubService {
         filters,
         { startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() },
         [...context.visibility],
-        PAGE_SIZE,
+        REPORT_HUB_PAGE_SIZE,
       );
       return {
         kind: "internal",

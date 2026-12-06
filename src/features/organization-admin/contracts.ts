@@ -1,3 +1,5 @@
+import type { CursorPage } from "@/lib/cursor-pagination";
+
 export const organizationStatuses = ["active", "inactive"] as const;
 export type OrganizationStatus = (typeof organizationStatuses)[number];
 
@@ -20,10 +22,10 @@ export type BranchCursor = {
   id: string;
 };
 
-export type BranchPage = {
-  items: readonly BranchSummary[];
-  nextCursor?: BranchCursor;
-};
+export type BranchPage = Pick<
+  CursorPage<BranchSummary, BranchCursor>,
+  "items" | "nextCursor"
+>;
 
 export type UpdateOrganizationInput = {
   name: unknown;

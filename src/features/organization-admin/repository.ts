@@ -1,3 +1,4 @@
+import { boundedPageSize as normalizePageSize } from "@/lib/cursor-pagination";
 import type { AuditContext } from "@/server/request/boundary";
 import type {
   BranchCursor,
@@ -10,11 +11,13 @@ import type {
 export const DEFAULT_BRANCH_PAGE_SIZE = 25;
 export const MAX_BRANCH_PAGE_SIZE = 100;
 
+export const branchPageSize = {
+  defaultSize: DEFAULT_BRANCH_PAGE_SIZE,
+  maxSize: MAX_BRANCH_PAGE_SIZE,
+};
+
 export function boundedPageSize(requested?: number): number {
-  if (!Number.isInteger(requested) || !requested || requested < 1) {
-    return DEFAULT_BRANCH_PAGE_SIZE;
-  }
-  return Math.min(requested, MAX_BRANCH_PAGE_SIZE);
+  return normalizePageSize(requested, branchPageSize);
 }
 
 export type OrganizationMutation = {

@@ -31,7 +31,12 @@ import type {
   ReportHubRow,
   ReportHubSite,
 } from "./contracts";
-import type { ReportHubPage, ReportingHubRepository } from "./repository";
+import { cursorPagination } from "@/lib/cursor-pagination";
+import {
+  REPORT_HUB_PAGE_SIZE,
+  type ReportHubPage,
+  type ReportingHubRepository,
+} from "./repository";
 
 type Cursor = { timestamp: Date; id: string };
 const SITE_OPTION_LIMIT = 200;
@@ -123,7 +128,11 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
         ? (filters.status as RecordStatus)
         : undefined;
     const common = [scopePredicate(scope), siteFilter].filter(Boolean);
-    const fetchLimit = limit + 1;
+    const pagination = cursorPagination(limit, {
+      defaultSize: REPORT_HUB_PAGE_SIZE,
+      maxSize: 100,
+    });
+    const { fetchLimit } = pagination;
 
     const sitePromise = this.database
       .select({ id: sites.id, name: sites.name })
@@ -395,16 +404,15 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
       ...eosrRows,
       ...exceptionRows,
     ]);
-    const rows = merged.slice(0, limit);
-    const last = rows.at(-1);
+    const { items: rows, ...page } = pagination.toPage(
+      merged,
+      ({ timestamp, id }) => `${timestamp}|${id}`,
+    );
     return {
       sites: siteRows.slice(0, SITE_OPTION_LIMIT),
       sitesLimited: siteRows.length > SITE_OPTION_LIMIT,
       rows,
-      hasMore: merged.length > limit,
-      ...(last && merged.length > limit
-        ? { nextCursor: `${last.timestamp}|${last.id}` }
-        : {}),
+      ...page,
     };
   }
 }
