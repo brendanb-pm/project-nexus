@@ -56,6 +56,7 @@ export type InternalReportHub = {
   rows: readonly ReportHubRow[];
   hasMore: boolean;
   nextCursor?: string;
+  cursorRestarted?: boolean;
 };
 
 export type ReportHubPageState =

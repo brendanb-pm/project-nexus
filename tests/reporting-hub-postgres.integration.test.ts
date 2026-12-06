@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { count, eq } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 import { Pool } from "pg";
 import { PostgresReportingHubRepository } from "@/features/reporting-hub/postgres-repository";
 import {
@@ -375,5 +375,77 @@ suite("NX-8.6 PostgreSQL reporting browse", () => {
     expect(page.rows).toEqual([
       expect.objectContaining({ family: "exception", status: "OPEN" }),
     ]);
+  });
+
+  it("traverses microsecond and cross-family ties after a boundary deletion", async () => {
+    const [sharedId, olderId] = [randomUUID(), randomUUID()].sort();
+    const newest = "2026-09-22T12:05:00.123900Z";
+    const older = "2026-09-22T12:05:00.123100Z";
+    const activity = (id: string, timestamp: string) => ({
+      id,
+      shiftAssignmentId: ids.assignment,
+      occurredAt: sql`${timestamp}::timestamptz`,
+      category: "PATROL",
+      description: { narrative: "Pagination fixture" },
+      submissionKey: `nx08-${id}`,
+      visibility: "INTERNAL" as const,
+      status: "SUBMITTED" as const,
+    });
+
+    await db
+      .insert(activityEntries)
+      .values([activity(sharedId, newest), activity(olderId, older)]);
+    await db.insert(incidentReports).values({
+      id: sharedId,
+      siteId: ids.site,
+      shiftAssignmentId: ids.assignment,
+      reportedByUserId: ids.user,
+      incidentNumber: `NX08-${ids.org}`,
+      classification: "SECURITY",
+      severity: "LOW",
+      occurredAt: sql`${newest}::timestamptz`,
+      narrative: "Pagination fixture",
+      actionsTaken: "Recorded",
+      status: "SUBMITTED",
+      visibility: "INTERNAL",
+    });
+
+    const load = (cursor?: string) =>
+      repository.list(
+        { ...scope, organizationWide: false, siteIds: [ids.site] },
+        { windowHours: 24, status: "SUBMITTED", siteId: ids.site, cursor },
+        {
+          startsAt: "2026-09-22T12:01:00.000Z",
+          endsAt: "2026-09-22T12:10:00.000Z",
+        },
+        ["INTERNAL"],
+        1,
+      );
+    const first = await load();
+    expect(first.rows).toEqual([
+      expect.objectContaining({ id: sharedId, family: "activity" }),
+    ]);
+    expect(first.nextCursor).toBe(`${newest}|activity|${sharedId}`);
+    expect(await load(`2026-09-22T12:05:00.123Z|${sharedId}`)).toEqual({
+      ...first,
+      cursorRestarted: true,
+    });
+
+    await db.delete(activityEntries).where(eq(activityEntries.id, sharedId));
+    await db
+      .insert(activityEntries)
+      .values(activity(randomUUID(), "2026-09-22T12:06:00.000000Z"));
+
+    const second = await load(first.nextCursor);
+    expect(second.rows).toEqual([
+      expect.objectContaining({ id: sharedId, family: "incident" }),
+    ]);
+    expect(second.nextCursor).toBe(`${newest}|incident|${sharedId}`);
+    const third = await load(second.nextCursor);
+    expect(third.rows).toEqual([
+      expect.objectContaining({ id: olderId, family: "activity" }),
+    ]);
+    expect(third.hasMore).toBe(false);
+    expect(third.nextCursor).toBeUndefined();
   });
 });

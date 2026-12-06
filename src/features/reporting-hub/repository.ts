@@ -16,6 +16,7 @@ export type ReportHubPage = Pick<
   sites: readonly ReportHubSite[];
   sitesLimited: boolean;
   rows: readonly ReportHubRow[];
+  cursorRestarted?: boolean;
 };
 
 export interface ReportingHubRepository {

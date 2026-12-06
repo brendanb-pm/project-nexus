@@ -6,17 +6,35 @@ import {
 import type { OrganizationAdminPageState } from "./contracts";
 import type { OrganizationAdminService } from "./service";
 
+export type OrganizationAdminSearchParams = {
+  afterName?: string | string[];
+  afterId?: string | string[];
+};
+
 export async function loadOrganizationAdminPage(
   serviceOrPromise:
     OrganizationAdminService | Promise<OrganizationAdminService>,
+  { afterName, afterId }: OrganizationAdminSearchParams = {},
 ): Promise<OrganizationAdminPageState> {
   try {
     const service = await serviceOrPromise;
+    const cursor =
+      typeof afterName === "string" &&
+      !afterName.includes("\0") &&
+      typeof afterId === "string" &&
+      /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(afterId)
+        ? { name: afterName, id: afterId }
+        : undefined;
     const [organization, branches] = await Promise.all([
       service.getOrganization(),
-      service.listBranches(),
+      service.listBranches({ cursor }),
     ]);
-    return { kind: "ready", organization, branches };
+    return {
+      kind: "ready",
+      organization,
+      branches,
+      ...(cursor ? { branchContinuation: true } : {}),
+    };
   } catch (error) {
     if (
       error instanceof AuthenticationRequiredError ||

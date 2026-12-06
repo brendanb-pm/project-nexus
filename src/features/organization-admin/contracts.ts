@@ -52,6 +52,7 @@ export type OrganizationAdminPageState =
       kind: "ready";
       organization: OrganizationSummary;
       branches: BranchPage;
+      branchContinuation?: boolean;
       notice?: {
         kind: "validation" | "success" | "error";
         message: string;
