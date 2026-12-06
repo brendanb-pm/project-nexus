@@ -74,6 +74,31 @@ describe("NX-8.6 Reporting Hub presentation", () => {
     expect(next.getAttribute("href")).toContain("cursor=");
   });
 
+  it("explains a legacy restart and links to the first page with current filters", () => {
+    render(
+      <ReportingHub
+        state={{
+          ...internal,
+          filters: {
+            ...internal.filters,
+            status: "SUBMITTED",
+            windowHours: 168,
+          },
+          cursorRestarted: true,
+        }}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Showing the first page with your current filters.",
+    );
+    expect(
+      screen.getByRole("link", { name: "Open the first page" }),
+    ).toHaveAttribute(
+      "href",
+      "/reports?siteId=00000000-0000-4000-8000-000000008607&family=activity&status=SUBMITTED&window=168",
+    );
+  });
+
   it("renders explicit empty, denied, and error states", () => {
     const { rerender } = render(
       <ReportingHub

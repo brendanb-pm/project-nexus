@@ -64,6 +64,7 @@ class MemoryRepository implements OrganizationAdminRepository {
   calls: string[] = [];
   lastOrganizationId?: string;
   lastLimit?: number;
+  lastCursor?: BranchCursor;
   lastAudit?: AuditContext;
   activeDependencies = false;
 
@@ -98,6 +99,7 @@ class MemoryRepository implements OrganizationAdminRepository {
     this.calls.push("listBranches");
     this.lastOrganizationId = organizationId;
     this.lastLimit = options.limit;
+    this.lastCursor = options.cursor;
     return { items: this.branches.slice(0, options.limit) };
   }
   async getBranch(organizationId: string, branchId: string) {
@@ -211,6 +213,36 @@ describe("organization and branch administration", () => {
     expect(repository.calls).toEqual(["getOrganization", "listBranches"]);
     expect(repository.lastOrganizationId).toBe("org-1");
     expect(repository.lastLimit).toBe(25);
+  });
+
+  it("passes the branch link boundary through the authorized bounded query", async () => {
+    const { service, repository } = await serviceFor(admin);
+    const afterName = "Central & West";
+    const afterId = "00000000-0000-4000-8000-000000000003";
+
+    expect(
+      await loadOrganizationAdminPage(service, { afterName, afterId }),
+    ).toMatchObject({
+      kind: "ready",
+      branchContinuation: true,
+    });
+    expect(repository.lastCursor).toEqual({ name: afterName, id: afterId });
+    expect(repository.lastOrganizationId).toBe("org-1");
+    expect(repository.lastLimit).toBe(25);
+
+    await loadOrganizationAdminPage(service, {
+      afterName,
+      afterId: [afterId, afterId],
+    });
+    expect(repository.lastCursor).toBeUndefined();
+
+    const denied = await serviceFor(guard);
+    expect(
+      await loadOrganizationAdminPage(denied.service, { afterName, afterId }),
+    ).toMatchObject({
+      kind: "permission-denied",
+    });
+    expect(denied.repository.calls).toEqual([]);
   });
 
   it("caps caller-requested branch pages and never performs per-row reads", async () => {

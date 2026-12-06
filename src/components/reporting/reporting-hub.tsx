@@ -129,6 +129,15 @@ function InternalBrowse({ state }: { state: InternalReportHub }) {
         <h2 className="text-xl font-semibold" id="report-results-heading">
           Reporting records
         </h2>
+        {state.cursorRestarted ? (
+          <p className="text-sm text-[var(--text-muted)]" role="status">
+            This page link is outdated or invalid. Showing the first page with
+            your current filters.{" "}
+            <Link className="underline" href={queryFor(state)}>
+              Open the first page
+            </Link>
+          </p>
+        ) : null}
         {state.rows.length ? (
           state.rows.map((row) => (
             <Link

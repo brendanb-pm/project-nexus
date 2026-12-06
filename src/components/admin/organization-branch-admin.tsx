@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { OrganizationAdminPageState } from "@/features/organization-admin/contracts";
 import { SubmitButton } from "./submit-button";
 
@@ -151,16 +152,24 @@ export function OrganizationBranchAdmin({
         </form>
       </section>
 
-      <section className={panel}>
+      <section
+        className={panel}
+        id="branches"
+        aria-labelledby="branches-heading"
+      >
         <div className="flex items-center justify-between gap-4">
-          <h2 className="text-xl font-semibold">Branches</h2>
+          <h2 className="text-xl font-semibold" id="branches-heading">
+            Branches
+          </h2>
           <span className="text-sm text-[var(--text-muted)]">
             {state.branches.items.length} shown
           </span>
         </div>
         {state.branches.items.length === 0 ? (
           <p className="mt-4 rounded-lg border border-dashed border-white/15 p-5 text-[var(--text-muted)]">
-            No branches yet. Add the first branch above.
+            {state.branchContinuation
+              ? "No more branches on this page."
+              : "No branches yet. Add the first branch above."}
           </p>
         ) : (
           <div className="mt-4 grid gap-4">
@@ -214,10 +223,32 @@ export function OrganizationBranchAdmin({
             ))}
           </div>
         )}
-        {state.branches.nextCursor ? (
-          <p className="mt-4 text-sm text-[var(--text-muted)]">
-            More branches are available through the next bounded page.
-          </p>
+        {state.branchContinuation || state.branches.nextCursor ? (
+          <nav aria-label="Branch pages" className="mt-4 flex flex-wrap gap-4">
+            {state.branchContinuation ? (
+              <Link
+                className="inline-flex min-h-11 items-center underline"
+                href="/admin/organization#branches"
+              >
+                First branch page
+              </Link>
+            ) : null}
+            {state.branches.nextCursor ? (
+              <Link
+                className="inline-flex min-h-11 items-center underline"
+                href={{
+                  pathname: "/admin/organization",
+                  query: {
+                    afterName: state.branches.nextCursor.name,
+                    afterId: state.branches.nextCursor.id,
+                  },
+                  hash: "branches",
+                }}
+              >
+                Next branch page
+              </Link>
+            ) : null}
+          </nav>
         ) : null}
       </section>
     </div>

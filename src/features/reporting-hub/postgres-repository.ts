@@ -7,10 +7,10 @@ import {
   eq,
   gte,
   inArray,
-  lt,
   lte,
   or,
   sql,
+  type SQLWrapper,
 } from "drizzle-orm";
 import type { NexusDatabase } from "@/server/db/client";
 import type { RecordStatus, VisibilityClassification } from "@/domain/model";
@@ -26,14 +26,21 @@ import {
   sites,
 } from "@/server/db/schema";
 import type { ReportingScope } from "@/features/reporting/repository";
-import type {
-  ReportHubFilters,
-  ReportHubRow,
-  ReportHubSite,
+import {
+  reportHubFamilies,
+  type ReportHubFamily,
+  type ReportHubFilters,
+  type ReportHubRow,
+  type ReportHubSite,
 } from "./contracts";
-import type { ReportHubPage, ReportingHubRepository } from "./repository";
+import { cursorPagination } from "@/lib/cursor-pagination";
+import {
+  REPORT_HUB_PAGE_SIZE,
+  type ReportHubPage,
+  type ReportingHubRepository,
+} from "./repository";
 
-type Cursor = { timestamp: Date; id: string };
+type Cursor = { timestamp: string; id: string; family: ReportHubFamily };
 const SITE_OPTION_LIMIT = 200;
 
 const recordStatuses = new Set<RecordStatus>([
@@ -65,26 +72,54 @@ function scopePredicate(scope: ReportingScope) {
 }
 
 function parseCursor(value?: string): Cursor | undefined {
-  if (!value) return undefined;
-  const separator = value.lastIndexOf("|");
-  if (separator < 1) return undefined;
-  const timestamp = new Date(value.slice(0, separator));
-  const id = value.slice(separator + 1);
-  return Number.isNaN(timestamp.valueOf()) || !/^[0-9a-f-]{36}$/i.test(id)
-    ? undefined
-    : { timestamp, id };
+  if (typeof value !== "string") return undefined;
+  const [timestamp, familyName, id, ...rest] = value.split("|");
+  const family = reportHubFamilies.find(
+    (candidate) => candidate === familyName,
+  );
+  if (
+    !family ||
+    !id ||
+    rest.length > 0 ||
+    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(timestamp) ||
+    timestamp.startsWith("0000-")
+  ) {
+    return undefined;
+  }
+
+  const milliseconds = displayTimestamp(timestamp);
+  const date = new Date(milliseconds);
+  if (!Number.isFinite(date.valueOf()) || date.toISOString() !== milliseconds) {
+    return undefined;
+  }
+  return { timestamp, id, family };
+}
+
+function displayTimestamp(timestamp: string) {
+  return timestamp.slice(0, 23) + "Z";
+}
+
+function cursorTimestamp(column: SQLWrapper) {
+  // PostgreSQL retains microseconds that the driver drops when mapping to Date.
+  return sql<string>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 }
 
 function cursorPredicate(
-  column: typeof activityEntries.occurredAt,
+  timestamp: SQLWrapper,
+  id: SQLWrapper,
+  family: ReportHubFamily,
   cursor?: Cursor,
 ) {
-  return cursor
-    ? or(
-        lt(column, cursor.timestamp),
-        and(eq(column, cursor.timestamp), lt(activityEntries.id, cursor.id)),
-      )
-    : undefined;
+  if (!cursor) return undefined;
+
+  const boundary = sql`(${cursor.timestamp}::timestamptz, ${cursor.id}::uuid)`;
+  const key = sql`(${timestamp}, ${id})`;
+  // A family later in the merged order can still contain an unseen equal key.
+  return reportHubFamilies.indexOf(family) >
+    reportHubFamilies.indexOf(cursor.family)
+    ? sql`${key} <= ${boundary}`
+    : sql`${key} < ${boundary}`;
 }
 
 function summary(value: unknown, fallback: string) {
@@ -95,10 +130,16 @@ function summary(value: unknown, fallback: string) {
   return fallback;
 }
 
-function sorted(rows: readonly ReportHubRow[]) {
-  return [...rows].sort(
+function compareDescending(a: string, b: string) {
+  return a === b ? 0 : a > b ? -1 : 1;
+}
+
+function sorted(rows: ReportHubRow[]) {
+  return rows.sort(
     (a, b) =>
-      b.timestamp.localeCompare(a.timestamp) || b.id.localeCompare(a.id),
+      compareDescending(a.timestamp, b.timestamp) ||
+      compareDescending(a.id, b.id) ||
+      reportHubFamilies.indexOf(a.family) - reportHubFamilies.indexOf(b.family),
   );
 }
 
@@ -123,7 +164,11 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
         ? (filters.status as RecordStatus)
         : undefined;
     const common = [scopePredicate(scope), siteFilter].filter(Boolean);
-    const fetchLimit = limit + 1;
+    const pagination = cursorPagination(limit, {
+      defaultSize: REPORT_HUB_PAGE_SIZE,
+      maxSize: 100,
+    });
+    const { fetchLimit } = pagination;
 
     const sitePromise = this.database
       .select({ id: sites.id, name: sites.name })
@@ -142,7 +187,7 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
               siteId: sites.id,
               siteName: sites.name,
               postName: posts.name,
-              timestamp: activityEntries.occurredAt,
+              timestamp: cursorTimestamp(activityEntries.occurredAt),
               status: activityEntries.status,
               description: activityEntries.description,
             })
@@ -166,7 +211,12 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
                     ? eq(activityEntries.status, recordStatus)
                     : sql`false`
                   : undefined,
-                cursorPredicate(activityEntries.occurredAt, cursor),
+                cursorPredicate(
+                  activityEntries.occurredAt,
+                  activityEntries.id,
+                  "activity",
+                  cursor,
+                ),
               ),
             )
             .orderBy(desc(activityEntries.occurredAt), desc(activityEntries.id))
@@ -179,7 +229,7 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
                 siteId: row.siteId,
                 siteName: row.siteName,
                 postName: row.postName,
-                timestamp: row.timestamp.toISOString(),
+                timestamp: row.timestamp,
                 status: row.status,
                 summary: summary(row.description, "Activity entry"),
                 href: `/operations/records/activity/${row.id}`,
@@ -195,7 +245,7 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
               siteId: sites.id,
               siteName: sites.name,
               postName: posts.name,
-              timestamp: incidentReports.occurredAt,
+              timestamp: cursorTimestamp(incidentReports.occurredAt),
               status: incidentReports.status,
               summary: incidentReports.narrative,
             })
@@ -219,15 +269,12 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
                     ? eq(incidentReports.status, recordStatus)
                     : sql`false`
                   : undefined,
-                cursor
-                  ? or(
-                      lt(incidentReports.occurredAt, cursor.timestamp),
-                      and(
-                        eq(incidentReports.occurredAt, cursor.timestamp),
-                        lt(incidentReports.id, cursor.id),
-                      ),
-                    )
-                  : undefined,
+                cursorPredicate(
+                  incidentReports.occurredAt,
+                  incidentReports.id,
+                  "incident",
+                  cursor,
+                ),
               ),
             )
             .orderBy(desc(incidentReports.occurredAt), desc(incidentReports.id))
@@ -240,7 +287,7 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
                 siteId: row.siteId,
                 siteName: row.siteName,
                 postName: row.postName ?? "Site-wide",
-                timestamp: row.timestamp.toISOString(),
+                timestamp: row.timestamp,
                 status: row.status,
                 summary: row.summary,
                 href: `/operations/records/incident/${row.id}`,
@@ -256,7 +303,7 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
               siteId: sites.id,
               siteName: sites.name,
               postName: posts.name,
-              timestamp: endOfShiftReports.submittedAt,
+              timestamp: cursorTimestamp(endOfShiftReports.submittedAt),
               acknowledgedAt: endOfShiftReports.acknowledgedAt,
               summary: endOfShiftReports.summary,
             })
@@ -281,15 +328,12 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
                     : filters.status
                       ? sql`false`
                       : undefined,
-                cursor
-                  ? or(
-                      lt(endOfShiftReports.submittedAt, cursor.timestamp),
-                      and(
-                        eq(endOfShiftReports.submittedAt, cursor.timestamp),
-                        lt(endOfShiftReports.id, cursor.id),
-                      ),
-                    )
-                  : undefined,
+                cursorPredicate(
+                  endOfShiftReports.submittedAt,
+                  endOfShiftReports.id,
+                  "eosr",
+                  cursor,
+                ),
               ),
             )
             .orderBy(
@@ -305,7 +349,7 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
                 siteId: row.siteId,
                 siteName: row.siteName,
                 postName: row.postName,
-                timestamp: row.timestamp.toISOString(),
+                timestamp: row.timestamp,
                 status: row.acknowledgedAt ? "ACKNOWLEDGED" : "SUBMITTED",
                 summary: row.summary,
                 href: `/operations/records/eosr/${row.id}`,
@@ -321,7 +365,7 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
               siteId: sites.id,
               siteName: sites.name,
               postName: posts.name,
-              timestamp: reportingExceptions.firstDetectedAt,
+              timestamp: cursorTimestamp(reportingExceptions.firstDetectedAt),
               state: reportingExceptions.state,
               classification: reportingExceptions.classification,
               obligationType: reportingExceptions.obligationType,
@@ -346,18 +390,12 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
                     ? eq(reportingExceptions.state, filters.status)
                     : sql`false`
                   : undefined,
-                cursor
-                  ? or(
-                      lt(reportingExceptions.firstDetectedAt, cursor.timestamp),
-                      and(
-                        eq(
-                          reportingExceptions.firstDetectedAt,
-                          cursor.timestamp,
-                        ),
-                        lt(reportingExceptions.id, cursor.id),
-                      ),
-                    )
-                  : undefined,
+                cursorPredicate(
+                  reportingExceptions.firstDetectedAt,
+                  reportingExceptions.id,
+                  "exception",
+                  cursor,
+                ),
               ),
             )
             .orderBy(
@@ -373,7 +411,7 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
                 siteId: row.siteId,
                 siteName: row.siteName,
                 postName: row.postName,
-                timestamp: row.timestamp.toISOString(),
+                timestamp: row.timestamp,
                 status: row.state,
                 summary: `${row.classification} ${row.obligationType.replaceAll("_", " ").toLowerCase()} obligation`,
                 href: "/operations/reporting-exceptions",
@@ -395,16 +433,19 @@ export class PostgresReportingHubRepository implements ReportingHubRepository {
       ...eosrRows,
       ...exceptionRows,
     ]);
-    const rows = merged.slice(0, limit);
-    const last = rows.at(-1);
+    const { items: rows, ...page } = pagination.toPage(
+      merged,
+      ({ timestamp, family, id }) => `${timestamp}|${family}|${id}`,
+    );
     return {
       sites: siteRows.slice(0, SITE_OPTION_LIMIT),
       sitesLimited: siteRows.length > SITE_OPTION_LIMIT,
-      rows,
-      hasMore: merged.length > limit,
-      ...(last && merged.length > limit
-        ? { nextCursor: `${last.timestamp}|${last.id}` }
-        : {}),
+      rows: rows.map((row) => ({
+        ...row,
+        timestamp: displayTimestamp(row.timestamp),
+      })),
+      ...page,
+      ...(filters.cursor && !cursor ? { cursorRestarted: true } : {}),
     };
   }
 }

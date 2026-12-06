@@ -1,5 +1,8 @@
 import "server-only";
 
+import { cursorPagination } from "@/lib/cursor-pagination";
+import { branchPageSize } from "./repository";
+
 import { and, asc, eq, gt, or, sql } from "drizzle-orm";
 import {
   auditEvents,
@@ -131,6 +134,7 @@ export class PostgresOrganizationAdminRepository implements OrganizationAdminRep
     organizationId: string,
     options: Parameters<OrganizationAdminRepository["listBranches"]>[1],
   ): Promise<BranchPage> {
+    const pagination = cursorPagination(options.limit, branchPageSize);
     const cursorFilter = options.cursor
       ? or(
           gt(branches.name, options.cursor.name),
@@ -145,15 +149,12 @@ export class PostgresOrganizationAdminRepository implements OrganizationAdminRep
       .from(branches)
       .where(and(eq(branches.organizationId, organizationId), cursorFilter))
       .orderBy(asc(branches.name), asc(branches.id))
-      .limit(options.limit + 1);
-    const hasMore = rows.length > options.limit;
-    const items = rows.slice(0, options.limit).map(branchDto);
-    const last = items.at(-1);
-    return {
-      items,
-      nextCursor:
-        hasMore && last ? { name: last.name, id: last.id } : undefined,
-    };
+      .limit(pagination.fetchLimit);
+    const { items, nextCursor } = pagination.toPage(rows, ({ name, id }) => ({
+      name,
+      id,
+    }));
+    return { items: items.map(branchDto), nextCursor };
   }
 
   async getBranch(organizationId: string, branchId: string) {
