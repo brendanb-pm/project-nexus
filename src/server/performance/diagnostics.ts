@@ -18,6 +18,8 @@ export const DIAGNOSTIC_OPERATIONS = [
   "site-admin.update-post",
   "organization-admin.read",
   "organization-admin.update-organization",
+  "organization-admin.create-branch",
+  "organization-admin.update-branch",
   "compliance.page",
   "compliance.verify-credential",
   "leadership.page",

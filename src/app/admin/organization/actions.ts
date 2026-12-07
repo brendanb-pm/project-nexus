@@ -31,25 +31,31 @@ export async function updateOrganization(formData: FormData): Promise<void> {
 }
 
 export async function createBranch(formData: FormData): Promise<void> {
-  await (
-    await service("organization-admin.create-branch")
-  ).createBranch({
-    name: formData.get("name"),
-    timezone: formData.get("timezone"),
-    status: formData.get("status"),
+  const operation = "organization-admin.create-branch";
+  return measureServerAction(operation, async () => {
+    await (
+      await service(operation)
+    ).createBranch({
+      name: formData.get("name"),
+      timezone: formData.get("timezone"),
+      status: formData.get("status"),
+    });
+    revalidatePath(ADMIN_PATH);
   });
-  revalidatePath(ADMIN_PATH);
 }
 
 export async function updateBranch(formData: FormData): Promise<void> {
-  await (
-    await service("organization-admin.update-branch")
-  ).updateBranch({
-    branchId: formData.get("branchId"),
-    name: formData.get("name"),
-    timezone: formData.get("timezone"),
-    status: formData.get("status"),
-    expectedUpdatedAt: formData.get("expectedUpdatedAt"),
+  const operation = "organization-admin.update-branch";
+  return measureServerAction(operation, async () => {
+    await (
+      await service(operation)
+    ).updateBranch({
+      branchId: formData.get("branchId"),
+      name: formData.get("name"),
+      timezone: formData.get("timezone"),
+      status: formData.get("status"),
+      expectedUpdatedAt: formData.get("expectedUpdatedAt"),
+    });
+    revalidatePath(ADMIN_PATH);
   });
-  revalidatePath(ADMIN_PATH);
 }
