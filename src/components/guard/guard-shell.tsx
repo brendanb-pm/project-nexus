@@ -15,7 +15,7 @@ export function GuardShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
   return (
-    <div className="min-h-screen pb-24 md:pb-8">
+    <div className="guard-shell min-h-screen pb-24 md:pb-8">
       <header className="border-b border-white/10 bg-[var(--sidebar)] px-4 py-3 md:px-8">
         <div className="mx-auto flex max-w-6xl items-center justify-between">
           <Link className="text-sm font-bold tracking-[0.16em]" href="/home">

@@ -42,6 +42,28 @@ test("Guard task hierarchy, focus, reflow and rendered contrast at four viewport
     await page.goto("/home");
     await capture(page, `${width}x${height}-guard-home`);
     await expect(page.getByText("Activity / DAR")).toHaveCount(0);
+    if (width === 390) {
+      const closeout = page.getByRole("link", {
+        name: /Closeout Shift Report/,
+      });
+      for (
+        let remaining = 20;
+        remaining > 0 &&
+        !(await closeout.evaluate((el) => el === document.activeElement));
+        remaining--
+      ) {
+        await page.keyboard.press("Tab");
+      }
+      await expect(closeout).toBeFocused();
+      const actionBox = await closeout.boundingBox();
+      const navBox = await page
+        .getByRole("navigation", { name: "Guard navigation" })
+        .boundingBox();
+      expect(actionBox).not.toBeNull();
+      expect(navBox).not.toBeNull();
+      expect(actionBox!.y + actionBox!.height).toBeLessThan(navBox!.y);
+      await capture(page, `${width}x${height}-guard-closeout-focus`);
+    }
     await page.goto("/reports");
     await expect(
       page.getByRole("heading", { name: "Authorized reporting work" }),

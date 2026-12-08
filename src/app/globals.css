@@ -24,3 +24,9 @@ body {
 a {
   color: inherit;
 }
+
+@media (width < 48rem) {
+  html:has(.guard-shell) {
+    scroll-padding-block-end: calc(3.5rem + env(safe-area-inset-bottom));
+  }
+}
