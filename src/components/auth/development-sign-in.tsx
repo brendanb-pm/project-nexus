@@ -19,17 +19,22 @@ export function DevelopmentSignIn() {
   async function signIn(persona: (typeof personas)[number][0]) {
     setPending(persona);
     setFailed(false);
-    const response = await fetch(`/api/dev-auth/${persona}`, {
-      method: "POST",
-    });
-    if (!response.ok) {
+    try {
+      const response = await fetch(`/api/dev-auth/${persona}`, {
+        method: "POST",
+      });
+      if (!response.ok) throw new Error("local-demo-sign-in-failed");
+
+      const result = (await response.json()) as { redirectTo?: unknown } | null;
+      if (typeof result?.redirectTo !== "string" || !result.redirectTo.trim()) {
+        throw new Error("local-demo-sign-in-response-invalid");
+      }
+
+      window.location.assign(result.redirectTo);
+    } catch {
       setPending("");
       setFailed(true);
-      return;
     }
-
-    const { redirectTo } = (await response.json()) as { redirectTo: string };
-    window.location.assign(redirectTo);
   }
 
   return (
@@ -54,7 +59,7 @@ export function DevelopmentSignIn() {
       {failed ? (
         <p className="mt-3 text-sm text-[var(--warning)]" role="alert">
           Local demo sign-in is unavailable. Confirm the local environment is
-          configured.
+          configured, then try again.
         </p>
       ) : null}
     </section>
